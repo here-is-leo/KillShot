@@ -1,0 +1,1977 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" id="htmlRoot">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kill Shot — Sandboxed Adversary Simulation Lab</title>
+<meta name="description" content="A sandboxed, reversible, MITRE ATT&CK-mapped adversary simulation lab for cybersecurity education.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ═══════════════════════════════════════════════════════════
+   TOKENS — Signal / Tactical palette
+   ═══════════════════════════════════════════════════════════ */
+:root {
+  --bg: #0a0a0a;
+  --surface: #111;
+  --surface-2: #171717;
+  --surface-3: #1e1e1e;
+  --border: #262626;
+  --border-strong: #3a3a3a;
+  --text: #e8e8e8;
+  --dim: #8a8a8a;
+  --dimmer: #5a5a5a;
+  --red: #ff2e3a;
+  --red-soft: rgba(255,46,58,0.12);
+  --amber: #ffb020;
+  --amber-soft: rgba(255,176,32,0.12);
+  --green: #00d68f;
+  --white: #fff;
+  --grad-signal: linear-gradient(135deg, #ff2e3a 0%, #ffb020 100%);
+  --mono: 'JetBrains Mono', 'Courier New', monospace;
+  --sans: 'Inter', system-ui, sans-serif;
+  --sans-fa: 'Vazirmatn', 'Tahoma', sans-serif;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  line-height: 1.6;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+html[dir="rtl"] body { font-family: var(--sans-fa); }
+
+/* ─── Scan lines overlay (CRT / HUD feel) ─── */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0px,
+    transparent 2px,
+    rgba(255,255,255,0.012) 2px,
+    rgba(255,255,255,0.012) 4px
+  );
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* ─── Grid points background ─── */
+.bg-grid {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background-image:
+    radial-gradient(circle, rgba(255,46,58,0.08) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 40%, black 20%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 40%, black 20%, transparent 75%);
+}
+
+/* ─── Vignette ─── */
+.bg-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,0.6) 100%);
+  pointer-events: none;
+}
+
+.container { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+
+/* ═══════════════════════════════════════════════════════════
+   HUD NAV
+   ═══════════════════════════════════════════════════════════ */
+.hud-nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(10,10,10,0.85);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
+}
+.hud-nav-inner {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 12px 0;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.hud-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--white);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.5px;
+}
+.hud-brand-mark {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--red);
+  color: var(--red);
+  position: relative;
+}
+.hud-brand-mark::before,
+.hud-brand-mark::after {
+  content: '';
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  background: var(--red);
+}
+.hud-brand-mark::before { top: -1px; left: -1px; }
+.hud-brand-mark::after { bottom: -1px; right: -1px; }
+.hud-brand-mark svg { width: 14px; height: 14px; }
+
+.hud-status {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  color: var(--dim);
+  margin-left: auto;
+  font-size: 11px;
+  letter-spacing: 0.5px;
+}
+.hud-status-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.hud-status-label { color: var(--dimmer); }
+.hud-status-value { color: var(--text); font-weight: 500; }
+.hud-status-value.armed { color: var(--red); }
+.hud-status-value.ok { color: var(--green); }
+
+.hud-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--red);
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--red);
+  animation: hud-pulse 1.6s infinite;
+}
+@keyframes hud-pulse {
+  0%,100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.hud-lang {
+  display: flex;
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 11px;
+  margin-left: 12px;
+}
+.hud-lang button {
+  background: transparent;
+  border: none;
+  color: var(--dim);
+  padding: 6px 10px;
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  transition: all 0.2s;
+}
+.hud-lang button.active {
+  background: var(--red);
+  color: var(--white);
+}
+.hud-lang button:hover:not(.active) { color: var(--text); }
+
+/* ═══════════════════════════════════════════════════════════
+   HERO — Split layout
+   ═══════════════════════════════════════════════════════════ */
+.hero { padding: 80px 0 40px; }
+.hero-split {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 48px;
+  align-items: center;
+}
+.hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--red-soft);
+  border: 1px solid rgba(255,46,58,0.3);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--red);
+  letter-spacing: 1px;
+  margin-bottom: 24px;
+  text-transform: uppercase;
+}
+.hero-badge .hud-dot { width: 5px; height: 5px; }
+
+.hero h1 {
+  font-family: var(--mono);
+  font-size: clamp(44px, 7vw, 88px);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -2px;
+  color: var(--white);
+  margin-bottom: 24px;
+  position: relative;
+  text-transform: uppercase;
+}
+html[dir="rtl"] .hero h1 { letter-spacing: -1px; }
+
+.hero h1 .accent {
+  background: var(--grad-signal);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.glitch {
+  position: relative;
+  display: inline-block;
+}
+.glitch::before,
+.glitch::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.glitch::before {
+  color: var(--red);
+  animation: glitch-1 4s infinite;
+  clip-path: polygon(0 0, 100% 0, 100% 42%, 0 42%);
+  opacity: 0.8;
+}
+.glitch::after {
+  color: var(--amber);
+  animation: glitch-2 4s infinite;
+  clip-path: polygon(0 58%, 100% 58%, 100% 100%, 0 100%);
+  opacity: 0.8;
+}
+@keyframes glitch-1 {
+  0%, 88%, 100% { transform: translate(0); }
+  90% { transform: translate(-3px, 0); }
+  92% { transform: translate(3px, 0); }
+  94% { transform: translate(-2px, 0); }
+  96% { transform: translate(2px, 0); }
+}
+@keyframes glitch-2 {
+  0%, 88%, 100% { transform: translate(0); }
+  89% { transform: translate(2px, 0); }
+  91% { transform: translate(-2px, 0); }
+  93% { transform: translate(3px, 0); }
+  95% { transform: translate(-3px, 0); }
+}
+
+.hero-tagline {
+  font-size: 17px;
+  color: var(--dim);
+  margin-bottom: 28px;
+  line-height: 1.5;
+  max-width: 560px;
+}
+.hero-tagline .hl { color: var(--text); font-weight: 600; }
+.hero-tagline .hl-red { color: var(--red); font-weight: 600; }
+
+.hero-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 32px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-decoration: none;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.2s;
+  text-transform: uppercase;
+}
+.btn:hover {
+  border-color: var(--red);
+  color: var(--white);
+  transform: translateY(-1px);
+}
+.btn-primary {
+  background: var(--grad-signal);
+  border-color: transparent;
+  color: #000;
+  font-weight: 700;
+}
+.btn-primary:hover {
+  box-shadow: 0 0 24px rgba(255,46,58,0.5);
+  color: #000;
+}
+.btn svg { width: 14px; height: 14px; }
+
+.hero-meta {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dimmer);
+  letter-spacing: 0.5px;
+}
+.hero-meta-item { display: flex; align-items: center; gap: 6px; }
+.hero-meta-item .dot { width: 4px; height: 4px; background: var(--red); border-radius: 50%; }
+
+/* Reticle */
+.reticle-wrap {
+  position: relative;
+  aspect-ratio: 1;
+  max-width: 420px;
+  margin: 0 auto;
+}
+.reticle-wrap svg { width: 100%; height: 100%; display: block; }
+
+/* Terminal */
+.hero-terminal {
+  margin-top: 48px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  position: relative;
+}
+.hero-terminal::before,
+.hero-terminal::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--red);
+  pointer-events: none;
+}
+.hero-terminal::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; }
+.hero-terminal::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
+
+.terminal-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dimmer);
+  letter-spacing: 0.5px;
+}
+.terminal-header .dots { display: flex; gap: 5px; }
+.terminal-header .dots span { width: 9px; height: 9px; border-radius: 50%; }
+.terminal-header .dots span:nth-child(1) { background: #ff5f56; }
+.terminal-header .dots span:nth-child(2) { background: #ffbd2e; }
+.terminal-header .dots span:nth-child(3) { background: #27c93f; }
+.terminal-header .title { margin-left: auto; }
+
+.terminal-body {
+  padding: 20px 24px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+.term-line { opacity: 0; animation: term-in 0.4s forwards; }
+.term-line:nth-child(1) { animation-delay: 0.3s; }
+.term-line:nth-child(2) { animation-delay: 0.55s; }
+.term-line:nth-child(3) { animation-delay: 0.8s; }
+.term-line:nth-child(4) { animation-delay: 1.05s; }
+.term-line:nth-child(5) { animation-delay: 1.3s; }
+.term-line:nth-child(6) { animation-delay: 1.55s; }
+.term-line:nth-child(7) { animation-delay: 1.8s; }
+.term-line:nth-child(8) { animation-delay: 2.05s; }
+.term-line:nth-child(9) { animation-delay: 2.3s; }
+.term-line:nth-child(10) { animation-delay: 2.55s; }
+.term-line:nth-child(11) { animation-delay: 2.8s; }
+.term-line:nth-child(12) { animation-delay: 3.05s; }
+@keyframes term-in {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.t-prompt { color: var(--red); font-weight: 700; }
+.t-cmd { color: var(--white); }
+.t-flag { color: var(--amber); }
+.t-info { color: var(--dim); }
+.t-ok { color: var(--green); font-weight: 600; }
+.t-warn { color: var(--amber); }
+.t-danger { color: var(--red); font-weight: 600; }
+.t-bracket { color: var(--dimmer); }
+.t-label { color: var(--red); font-weight: 700; }
+
+.cursor {
+  display: inline-block;
+  width: 8px;
+  height: 14px;
+  background: var(--red);
+  vertical-align: middle;
+  margin-left: 3px;
+  animation: blink 1.1s step-end infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+/* ═══════════════════════════════════════════════════════════
+   SECTION BASE
+   ═══════════════════════════════════════════════════════════ */
+section { padding: 96px 0; position: relative; }
+
+.sec-header { margin-bottom: 48px; }
+.sec-label {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--red);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sec-label::before {
+  content: '';
+  width: 24px;
+  height: 1px;
+  background: var(--red);
+}
+.sec-title {
+  font-family: var(--mono);
+  font-size: clamp(26px, 4vw, 44px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -1px;
+  margin-bottom: 14px;
+  color: var(--white);
+}
+.sec-desc {
+  font-size: 16px;
+  color: var(--dim);
+  max-width: 680px;
+  line-height: 1.6;
+}
+.sec-desc code {
+  font-family: var(--mono);
+  font-size: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 1px 6px;
+  color: var(--amber);
+}
+
+.center { text-align: center; }
+.center .sec-header { display: flex; flex-direction: column; align-items: center; }
+.center .sec-label { justify-content: center; }
+.center .sec-label::before { display: none; }
+.center .sec-label::after { content: ''; width: 24px; height: 1px; background: var(--red); }
+
+/* ═══════════════════════════════════════════════════════════
+   CHAIN TIMELINE
+   ═══════════════════════════════════════════════════════════ */
+.chain-wrap {
+  position: relative;
+  padding: 40px 0 20px;
+}
+.chain-progress-bar {
+  position: absolute;
+  top: 68px;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  background: var(--border);
+  z-index: 0;
+}
+.chain-progress-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--grad-signal);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 1.2s ease-out;
+}
+.chain-wrap.armed .chain-progress-fill { transform: scaleX(1); }
+
+.chain-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 16px;
+  position: relative;
+  z-index: 1;
+}
+
+.chain-stage {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 20px 16px;
+  position: relative;
+  transition: all 0.3s;
+  cursor: pointer;
+}
+.chain-stage::before,
+.chain-stage::after {
+  content: '';
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--border-strong);
+  transition: border-color 0.3s;
+}
+.chain-stage::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; }
+.chain-stage::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
+
+.chain-stage:hover,
+.chain-stage.armed {
+  border-color: var(--red);
+  background: var(--surface-2);
+}
+.chain-stage:hover::before,
+.chain-stage:hover::after,
+.chain-stage.armed::before,
+.chain-stage.armed::after {
+  border-color: var(--red);
+}
+.chain-stage.armed {
+  box-shadow: 0 0 24px rgba(255,46,58,0.2);
+}
+
+.chain-num {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dimmer);
+  letter-spacing: 1px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.chain-num::after {
+  content: '';
+  width: 20px;
+  height: 1px;
+  background: var(--border);
+}
+.chain-stage:hover .chain-num::after,
+.chain-stage.armed .chain-num::after { background: var(--red); }
+
+.chain-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+.chain-icon svg { width: 20px; height: 20px; }
+
+.chain-title {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--white);
+  margin-bottom: 8px;
+}
+.chain-stage.armed .chain-title { color: var(--red); }
+
+.chain-desc {
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+.chain-cmd {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--amber);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 4px 6px;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chain-actions {
+  margin-top: 32px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.chain-hint {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dimmer);
+  letter-spacing: 0.5px;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   MODULES — Tabbed console
+   ═══════════════════════════════════════════════════════════ */
+.tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+
+.tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 14px 20px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+  cursor: pointer;
+  white-space: nowrap;
+  letter-spacing: 0.5px;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tab:hover { color: var(--text); background: var(--surface-2); }
+.tab.active {
+  color: var(--red);
+  border-bottom-color: var(--red);
+  background: var(--surface-2);
+}
+.tab-num {
+  font-size: 10px;
+  color: var(--dimmer);
+}
+.tab.active .tab-num { color: var(--red); }
+
+.panel-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: none;
+  padding: 32px;
+  min-height: 380px;
+  position: relative;
+}
+.panel-wrap::before,
+.panel-wrap::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--red);
+  pointer-events: none;
+}
+.panel-wrap::before { bottom: -1px; left: -1px; border-right: 0; border-top: 0; }
+.panel-wrap::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
+
+.panel { display: none; animation: panel-in 0.3s ease-out; }
+.panel.active { display: block; }
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.panel-title {
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--white);
+  letter-spacing: -0.5px;
+}
+.panel-title .mod-num {
+  color: var(--red);
+  font-size: 14px;
+  margin-right: 6px;
+}
+
+.mitre-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.chip {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--amber);
+  background: var(--amber-soft);
+  border: 1px solid rgba(255,176,32,0.35);
+  padding: 3px 8px;
+  letter-spacing: 0.5px;
+}
+
+.panel-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 20px;
+}
+.panel-desc {
+  font-size: 14px;
+  color: var(--dim);
+  line-height: 1.7;
+  margin-bottom: 16px;
+}
+.panel-desc strong { color: var(--text); }
+
+.panel-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 14px 16px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--dim);
+  overflow-x: auto;
+}
+.panel-box .label {
+  font-size: 10px;
+  color: var(--red);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+.panel-box .cmd { color: var(--amber); }
+.panel-box .ok { color: var(--green); }
+.panel-box .out { color: var(--dim); }
+.panel-box .k { color: var(--red); }
+.panel-box .s { color: var(--green); }
+.panel-box .n { color: var(--amber); }
+.panel-box .c { color: var(--dimmer); }
+
+.panel-box + .panel-box { margin-top: 12px; }
+
+/* ═══════════════════════════════════════════════════════════
+   MITRE — Bracket grid
+   ═══════════════════════════════════════════════════════════ */
+.mitre-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+.mitre-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 18px 20px;
+  position: relative;
+  transition: all 0.3s;
+}
+.mitre-card::before,
+.mitre-card::after {
+  content: '';
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid var(--border-strong);
+  transition: all 0.3s;
+}
+.mitre-card::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; }
+.mitre-card::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
+
+.mitre-card:hover {
+  border-color: var(--amber);
+  background: var(--surface-2);
+}
+.mitre-card:hover::before,
+.mitre-card:hover::after {
+  border-color: var(--amber);
+  width: 12px;
+  height: 12px;
+}
+
+.mitre-id {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--amber);
+  letter-spacing: 1px;
+  margin-bottom: 10px;
+  display: block;
+}
+.mitre-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--white);
+  margin-bottom: 6px;
+  line-height: 1.3;
+}
+.mitre-defense {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mitre-defense::before {
+  content: '▸';
+  color: var(--red);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   SAFETY
+   ═══════════════════════════════════════════════════════════ */
+.disclaimer {
+  background: rgba(255,46,58,0.06);
+  border: 1px solid rgba(255,46,58,0.35);
+  padding: 24px 28px;
+  margin-bottom: 40px;
+  position: relative;
+}
+.disclaimer::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: var(--grad-signal);
+}
+.disclaimer h3 {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--red);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.disclaimer h3 svg { width: 16px; height: 16px; }
+.disclaimer p {
+  font-size: 14px;
+  color: var(--dim);
+  line-height: 1.7;
+}
+.disclaimer strong { color: var(--white); }
+
+.safety-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+.safety-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 22px;
+  position: relative;
+  transition: all 0.3s;
+}
+.safety-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 1px;
+  background: var(--grad-signal);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.4s;
+}
+.safety-card:hover::before { transform: scaleX(1); }
+.safety-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+}
+
+.safety-num {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--red);
+  letter-spacing: 1px;
+  margin-bottom: 10px;
+  display: block;
+}
+.safety-card h3 {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--white);
+  margin-bottom: 8px;
+  letter-spacing: 0.3px;
+}
+.safety-card p {
+  font-size: 13px;
+  color: var(--dim);
+  line-height: 1.6;
+}
+.safety-card code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  color: var(--amber);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   FAQ — Terminal output style
+   ═══════════════════════════════════════════════════════════ */
+.faq-list {
+  max-width: 860px;
+  margin: 0 auto;
+}
+.faq-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  margin-bottom: 8px;
+  overflow: hidden;
+  transition: all 0.2s;
+}
+.faq-item[open] { border-color: var(--border-strong); }
+.faq-item summary {
+  padding: 16px 20px;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  transition: all 0.2s;
+}
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::before {
+  content: '$';
+  color: var(--red);
+  font-weight: 700;
+}
+.faq-item summary::after {
+  content: '+';
+  margin-left: auto;
+  color: var(--dimmer);
+  font-size: 18px;
+  font-weight: 300;
+  transition: all 0.3s;
+}
+.faq-item[open] summary::after {
+  transform: rotate(45deg);
+  color: var(--red);
+}
+.faq-item summary:hover { color: var(--white); background: var(--surface-2); }
+
+.faq-answer {
+  padding: 0 20px 20px 44px;
+  font-size: 14px;
+  color: var(--dim);
+  line-height: 1.7;
+  position: relative;
+}
+.faq-answer::before {
+  content: '>';
+  position: absolute;
+  left: 24px;
+  top: 0;
+  color: var(--amber);
+  font-family: var(--mono);
+  font-weight: 700;
+}
+.faq-answer code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  color: var(--amber);
+}
+.faq-answer strong { color: var(--white); }
+
+/* ═══════════════════════════════════════════════════════════
+   CTA
+   ═══════════════════════════════════════════════════════════ */
+.cta-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  padding: 64px 40px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+.cta-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(255,46,58,0.15) 0%, transparent 60%);
+  pointer-events: none;
+}
+.cta-wrap::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--red);
+  opacity: 0.3;
+  animation: cta-pulse 2.5s infinite;
+  pointer-events: none;
+}
+@keyframes cta-pulse {
+  0%,100% { opacity: 0.3; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.005); }
+}
+.cta-wrap > * { position: relative; z-index: 1; }
+
+.cta-label {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--red);
+  letter-spacing: 2px;
+  margin-bottom: 14px;
+  text-transform: uppercase;
+}
+.cta-wrap h2 {
+  font-family: var(--mono);
+  font-size: clamp(24px, 3.5vw, 36px);
+  font-weight: 800;
+  color: var(--white);
+  margin-bottom: 16px;
+  letter-spacing: -0.5px;
+}
+.cta-wrap p {
+  color: var(--dim);
+  font-size: 15px;
+  max-width: 520px;
+  margin: 0 auto 32px;
+  line-height: 1.6;
+}
+.cta-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   FOOTER
+   ═══════════════════════════════════════════════════════════ */
+.footer {
+  border-top: 1px solid var(--border);
+  padding: 40px 0 32px;
+  margin-top: 80px;
+}
+.footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dimmer);
+  letter-spacing: 0.5px;
+}
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-weight: 700;
+}
+.footer-links {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.footer-links a {
+  color: var(--dim);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+.footer-links a:hover { color: var(--red); }
+.footer-legal {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--red);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   I18N VISIBILITY
+   ═══════════════════════════════════════════════════════════ */
+[data-lang] { display: none; }
+html[lang="en"] [data-lang="en"],
+html[lang="fa"] [data-lang="fa"] { display: revert; }
+
+span[data-lang], a[data-lang], h1[data-lang], h2[data-lang],
+h3[data-lang], h4[data-lang], strong[data-lang], em[data-lang] {
+  display: none;
+}
+html[lang="en"] span[data-lang="en"], html[lang="fa"] span[data-lang="fa"],
+html[lang="en"] a[data-lang="en"], html[lang="fa"] a[data-lang="fa"],
+html[lang="en"] h1[data-lang="en"], html[lang="fa"] h1[data-lang="fa"],
+html[lang="en"] h2[data-lang="en"], html[lang="fa"] h2[data-lang="fa"],
+html[lang="en"] h3[data-lang="en"], html[lang="fa"] h3[data-lang="fa"],
+html[lang="en"] h4[data-lang="en"], html[lang="fa"] h4[data-lang="fa"],
+html[lang="en"] strong[data-lang="en"], html[lang="fa"] strong[data-lang="fa"],
+html[lang="en"] em[data-lang="en"], html[lang="fa"] em[data-lang="fa"] {
+  display: inline;
+}
+html[lang="en"] p[data-lang="en"], html[lang="fa"] p[data-lang="fa"],
+html[lang="en"] div[data-lang="en"], html[lang="fa"] div[data-lang="fa"],
+html[lang="en"] li[data-lang="en"], html[lang="fa"] li[data-lang="fa"] {
+  display: block;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   RESPONSIVE
+   ═══════════════════════════════════════════════════════════ */
+@media (max-width: 1024px) {
+  .chain-grid { grid-template-columns: repeat(3, 1fr); }
+  .chain-progress-bar { display: none; }
+  .panel-body { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  .hud-status { display: none; }
+  .hud-lang { margin-left: auto; }
+  .hero-split { grid-template-columns: 1fr; gap: 32px; }
+  .reticle-wrap { max-width: 320px; }
+  .hero { padding: 48px 0 32px; }
+  section { padding: 64px 0; }
+  .chain-grid { grid-template-columns: repeat(2, 1fr); }
+  .cta-wrap { padding: 48px 24px; }
+}
+@media (max-width: 520px) {
+  .chain-grid { grid-template-columns: 1fr; }
+  .hero h1 { letter-spacing: -1px; }
+  .panel-wrap { padding: 20px; }
+  .terminal-body { padding: 14px 16px; font-size: 11px; }
+}
+
+/* Scroll reveal */
+.reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.7s, transform 0.7s;
+}
+.reveal.visible { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+<div class="bg-vignette"></div>
+
+<!-- ═══════════ HUD NAV ═══════════ -->
+<nav class="hud-nav">
+  <div class="container hud-nav-inner">
+    <a href="#" class="hud-brand">
+      <span class="hud-brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <circle cx="12" cy="12" r="8"/>
+          <path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>
+        </svg>
+      </span>
+      <span>KILL SHOT</span>
+    </a>
+
+    <div class="hud-status">
+      <div class="hud-status-item">
+        <span class="hud-dot"></span>
+        <span class="hud-status-label">STATUS</span>
+        <span class="hud-status-value armed">ARMED</span>
+      </div>
+      <div class="hud-status-item">
+        <span class="hud-status-label">TARGET</span>
+        <span class="hud-status-value">SANDBOX</span>
+      </div>
+      <div class="hud-status-item">
+        <span class="hud-status-label">MODE</span>
+        <span class="hud-status-value ok">SIMULATION</span>
+      </div>
+      <div class="hud-status-item">
+        <span class="hud-status-label">UTC</span>
+        <span class="hud-status-value" id="clock">--:--:--</span>
+      </div>
+    </div>
+
+    <div class="hud-lang">
+      <button onclick="setLang('en')" id="btn-en" class="active">EN</button>
+      <button onclick="setLang('fa')" id="btn-fa">FA</button>
+    </div>
+  </div>
+</nav>
+
+<!-- ═══════════ HERO ═══════════ -->
+<section class="hero">
+  <div class="container">
+    <div class="hero-split">
+      <div class="hero-left">
+        <div class="hero-badge">
+          <span class="hud-dot"></span>
+          <span data-lang="en">v1.0.0 · SANDBOXED · REVERSIBLE · MITRE-MAPPED</span>
+          <span data-lang="fa">نسخه ۱.۰.۰ · سندباکس‌شده · برگشت‌پذیر · نگاشت MITRE</span>
+        </div>
+
+        <h1>
+          <span class="glitch accent" data-text="KILL">KILL</span><br>
+          <span class="glitch" data-text="SHOT">SHOT</span>
+        </h1>
+
+        <p class="hero-tagline" data-lang="en">
+          A <span class="hl">modular</span>, <span class="hl">sandboxed</span> adversary-simulation lab. Every effect stays inside <span class="hl-red">sandbox/</span> and is <span class="hl">fully reversible</span>.
+        </p>
+        <p class="hero-tagline" data-lang="fa">
+          یک آزمایشگاه <span class="hl">ماژولار</span> و <span class="hl">سندباکس‌شده</span> برای شبیه‌سازی مهاجم. هر اثر داخل <span class="hl-red">sandbox/</span> می‌ماند و <span class="hl">کاملاً برگشت‌پذیر</span> است.
+        </p>
+
+        <div class="hero-actions">
+          <a href="#download" class="btn btn-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+            <span data-lang="en">Get Kill Shot</span>
+            <span data-lang="fa">دریافت Kill Shot</span>
+          </a>
+          <a href="https://github.com/here-is-leo/KillShot" class="btn">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58v-2.03c-3.34.72-4.04-1.61-4.04-1.61-.54-1.38-1.32-1.75-1.32-1.75-1.08-.74.08-.72.08-.72 1.2.08 1.83 1.23 1.83 1.23 1.06 1.82 2.79 1.29 3.47.99.11-.77.42-1.29.76-1.59-2.66-.3-5.47-1.33-5.47-5.92 0-1.31.47-2.38 1.23-3.22-.12-.3-.53-1.52.12-3.17 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.65 1.65.24 2.87.12 3.17.77.84 1.23 1.91 1.23 3.22 0 4.61-2.81 5.61-5.49 5.91.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.83.58C20.56 21.8 24 17.3 24 12c0-6.63-5.37-12-12-12z"/></svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+
+        <div class="hero-meta">
+          <div class="hero-meta-item"><span class="dot"></span><span>6 MODULES</span></div>
+          <div class="hero-meta-item"><span class="dot"></span><span>9 TECHNIQUES</span></div>
+          <div class="hero-meta-item"><span class="dot"></span><span>0 REAL CHANGES</span></div>
+          <div class="hero-meta-item"><span class="dot"></span><span>100% REVERSIBLE</span></div>
+        </div>
+      </div>
+
+      <div class="hero-right">
+        <div class="reticle-wrap">
+          <svg viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="sigGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#ff2e3a"/>
+                <stop offset="100%" stop-color="#ffb020"/>
+              </linearGradient>
+            </defs>
+
+            <!-- Outer rotating dashed ring -->
+            <circle cx="200" cy="200" r="180" fill="none" stroke="url(#sigGrad)" stroke-width="1" stroke-dasharray="3 7" opacity="0.35">
+              <animateTransform attributeName="transform" type="rotate" from="0 200 200" to="360 200 200" dur="30s" repeatCount="indefinite"/>
+            </circle>
+
+            <!-- Middle ring -->
+            <circle cx="200" cy="200" r="130" fill="none" stroke="#ff2e3a" stroke-width="1.5" opacity="0.5">
+              <animate attributeName="r" values="130;136;130" dur="3s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values="0.5;0.8;0.5" dur="3s" repeatCount="indefinite"/>
+            </circle>
+
+            <!-- Inner ring -->
+            <circle cx="200" cy="200" r="80" fill="none" stroke="#ffb020" stroke-width="1" stroke-dasharray="2 4" opacity="0.7">
+              <animateTransform attributeName="transform" type="rotate" from="360 200 200" to="0 200 200" dur="15s" repeatCount="indefinite"/>
+            </circle>
+
+            <!-- Crosshair lines -->
+            <line x1="200" y1="20" x2="200" y2="140" stroke="#ff2e3a" stroke-width="1" opacity="0.6"/>
+            <line x1="200" y1="260" x2="200" y2="380" stroke="#ff2e3a" stroke-width="1" opacity="0.6"/>
+            <line x1="20" y1="200" x2="140" y2="200" stroke="#ff2e3a" stroke-width="1" opacity="0.6"/>
+            <line x1="260" y1="200" x2="380" y2="200" stroke="#ff2e3a" stroke-width="1" opacity="0.6"/>
+
+            <!-- Center -->
+            <circle cx="200" cy="200" r="6" fill="none" stroke="#ff2e3a" stroke-width="2"/>
+            <circle cx="200" cy="200" r="2" fill="#ff2e3a">
+              <animate attributeName="opacity" values="1;0.2;1" dur="1.4s" repeatCount="indefinite"/>
+            </circle>
+
+            <!-- Corner brackets -->
+            <path d="M40,40 L40,70 M40,40 L70,40" stroke="#ff2e3a" stroke-width="2.5" fill="none" opacity="0.8"/>
+            <path d="M360,40 L360,70 M360,40 L330,40" stroke="#ff2e3a" stroke-width="2.5" fill="none" opacity="0.8"/>
+            <path d="M40,360 L40,330 M40,360 L70,360" stroke="#ff2e3a" stroke-width="2.5" fill="none" opacity="0.8"/>
+            <path d="M360,360 L360,330 M360,360 L330,360" stroke="#ff2e3a" stroke-width="2.5" fill="none" opacity="0.8"/>
+
+            <!-- Labels -->
+            <text x="14" y="22" fill="#5a5a5a" font-family="JetBrains Mono, monospace" font-size="9" letter-spacing="1">TARGET: SANDBOX</text>
+            <text x="14" y="392" fill="#5a5a5a" font-family="JetBrains Mono, monospace" font-size="9" letter-spacing="1">MODE: SIMULATION</text>
+            <text x="326" y="392" fill="#ff2e3a" font-family="JetBrains Mono, monospace" font-size="9" font-weight="700" letter-spacing="1">LOCKED</text>
+            <text x="326" y="22" fill="#5a5a5a" font-family="JetBrains Mono, monospace" font-size="9" letter-spacing="1">v1.0.0</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- Terminal -->
+    <div class="hero-terminal">
+      <div class="terminal-header">
+        <div class="dots"><span></span><span></span><span></span></div>
+        <span class="title">killshot — mission_control — 80×24</span>
+      </div>
+      <div class="terminal-body"><span class="term-line"><span class="t-prompt">$</span> <span class="t-cmd">export</span> <span class="t-flag">lab=safe</span></span>
+<span class="term-line"><span class="t-prompt">$</span> <span class="t-cmd">python</span> <span class="t-info">run_lab.py</span> <span class="t-flag">--chain</span></span>
+<span class="term-line"><span class="t-bracket">┌────────────────────────────────────────────┐</span></span>
+<span class="term-line"><span class="t-bracket">│</span>  <span class="t-cmd">KILL SHOT</span> <span class="t-info">— Obfuscated Edition</span>         <span class="t-bracket">│</span></span>
+<span class="term-line"><span class="t-bracket">│</span>  <span class="t-info">sandbox: ./KillShot/sandbox</span>            <span class="t-bracket">│</span></span>
+<span class="term-line"><span class="t-bracket">└────────────────────────────────────────────┘</span></span>
+<span class="term-line"><span class="t-label">[01]</span> <span class="t-cmd">recon</span>    → <span class="t-info">host=lab user=analyst os=Windows 11</span></span>
+<span class="term-line"><span class="t-label">[02]</span> <span class="t-cmd">beacon</span>   → <span class="t-info">127.0.0.1:4444</span>  <span class="t-ok">✓ DELIVERED</span></span>
+<span class="term-line"><span class="t-label">[03]</span> <span class="t-cmd">shell</span>    → <span class="t-ok">CONNECTED</span>  <span class="t-info">cwd=.../sandbox/target</span></span>
+<span class="term-line"><span class="t-label">[04]</span> <span class="t-cmd">persist</span>  → <span class="t-info">registry_run · startup_folder · python_pth_hook</span></span>
+<span class="term-line"><span class="t-label">[05]</span> <span class="t-cmd">ransom</span>   → <span class="t-danger">🔒 3 files encrypted</span>  <span class="t-info">(reversible)</span></span>
+<span class="term-line"><span class="t-label">[06]</span> <span class="t-cmd">replic</span>   → <span class="t-info">gen1 · gen2 · gen3</span></span>
+<span class="term-line"><span class="t-ok">✅ MISSION COMPLETE</span> <span class="t-info">— full chain simulated in 12.4s</span><span class="cursor"></span></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ CHAIN ═══════════ -->
+<section id="chain">
+  <div class="container">
+    <div class="sec-header center">
+      <div class="sec-label">// 01 — KILL CHAIN</div>
+      <h2 class="sec-title" data-lang="en">One command. Six stages. Full lifecycle.</h2>
+      <h2 class="sec-title" data-lang="fa">یک دستور. شش مرحله. کل چرخه‌ی حیات.</h2>
+      <p class="sec-desc" data-lang="en">Run <code>python run_lab.py --chain</code> to walk the entire adversary lifecycle — from discovery to post-exploitation — inside one sandbox.</p>
+      <p class="sec-desc" data-lang="fa"><code>python run_lab.py --chain</code> را اجرا کن تا کل چرخه‌ی حیات مهاجم — از کشف تا پس از نفوذ — داخل یک سندباکس طی شود.</p>
+    </div>
+
+    <div class="chain-wrap" id="chainWrap">
+      <div class="chain-progress-bar">
+        <div class="chain-progress-fill"></div>
+      </div>
+
+      <div class="chain-grid">
+        <div class="chain-stage" data-stage="1">
+          <div class="chain-num">01 / 06</div>
+          <div class="chain-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#ff2e3a" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></div>
+          <div class="chain-title">Recon</div>
+          <div class="chain-desc" data-lang="en">Read-only host discovery. No writes, no network.</div>
+          <div class="chain-desc" data-lang="fa">کشف فقط‌خواندنی. بدون نوشتن، بدون شبکه.</div>
+          <code class="chain-cmd">$ run_lab.py --module 1</code>
+        </div>
+
+        <div class="chain-stage" data-stage="2">
+          <div class="chain-num">02 / 06</div>
+          <div class="chain-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#ffb020" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
+          <div class="chain-title">Beacon</div>
+          <div class="chain-desc" data-lang="en">JSON check-in to local C2. Up to 3 retries.</div>
+          <div class="chain-desc" data-lang="fa">check-in JSON به C2 محلی. تا ۳ بار تلاش.</div>
+          <code class="chain-cmd">$ run_lab.py --module 2</code>
+        </div>
+
+        <div class="chain-stage" data-stage="3">
+          <div class="chain-num">03 / 06</div>
+          <div class="chain-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#ff2e3a" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M7 8l4 4-4 4M13 16h4"/></svg></div>
+          <div class="chain-title">Shell</div>
+          <div class="chain-desc" data-lang="en">Interactive reverse shell. cwd locked to sandbox.</div>
+          <div class="chain-desc" data-lang="fa">شل معکوس تعاملی. cwd قفل در sandbox.</div>
+          <code class="chain-cmd">$ run_lab.py --module 3</code>
+        </div>
+
+        <div class="chain-stage" data-stage="4">
+          <div class="chain-num">04 / 06</div>
+          <div class="chain-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#ffb020" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></div>
+          <div class="chain-title">Persist</div>
+          <div class="chain-desc" data-lang="en">3 methods simulated. Logs only — no real changes.</div>
+          <div class="chain-desc" data-lang="fa">۳ روش شبیه‌سازی. فقط لاگ — بدون تغییر واقعی.</div>
+          <code class="chain-cmd">$ run_lab.py --module 4</code>
+        </div>
+
+        <div class="chain-stage" data-stage="5">
+          <div class="chain-num">05 / 06</div>
+          <div class="chain-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#ff2e3a" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+          <div class="chain-title">Ransom</div>
+          <div class="chain-desc" data-lang="en">Fernet-encrypt sandbox/target. Key saved for restore.</div>
+          <div class="chain-desc" data-lang="fa">رمزنگاری Fernet روی sandbox/target. کلید ذخیره می‌شود.</div>
+          <code class="chain-cmd">$ run_lab.py --module 5</code>
+        </div>
+
+        <div class="chain-stage" data-stage="6">
+          <div class="chain-num">06 / 06</div>
+          <div class="chain-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#ffb020" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></div>
+          <div class="chain-title">Replicate</div>
+          <div class="chain-desc" data-lang="en">Copy source into gen1..3. Sandbox only.</div>
+          <div class="chain-desc" data-lang="fa">کپی منبع به gen1..3. فقط سندباکس.</div>
+          <code class="chain-cmd">$ run_lab.py --module 6</code>
+        </div>
+      </div>
+
+      <div class="chain-actions">
+        <button class="btn btn-primary" onclick="playChain()" style="padding:10px 18px;font-size:12px">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14"><path d="M8 5v14l11-7z"/></svg>
+          <span data-lang="en">Run Chain</span>
+          <span data-lang="fa">اجرای زنجیره</span>
+        </button>
+        <span class="chain-hint" data-lang="en">// click a stage to arm it · or press Run Chain</span>
+        <span class="chain-hint" data-lang="fa">// روی یک مرحله کلیک کن · یا Run Chain را بزن</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ MODULES ═══════════ -->
+<section id="modules">
+  <div class="container">
+    <div class="sec-header">
+      <div class="sec-label">// 02 — MODULES</div>
+      <h2 class="sec-title" data-lang="en">Six independent modules. One sandbox.</h2>
+      <h2 class="sec-title" data-lang="fa">شش ماژول مستقل. یک سندباکس.</h2>
+      <p class="sec-desc" data-lang="en">Each module maps to a MITRE technique. Click a tab to inspect.</p>
+      <p class="sec-desc" data-lang="fa">هر ماژول به یک تکنیک MITRE نگاشت شده. برای دیدن جزئیات، روی تب کلیک کن.</p>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="1"><span class="tab-num">01</span> RECON</button>
+      <button class="tab" data-tab="2"><span class="tab-num">02</span> BEACON</button>
+      <button class="tab" data-tab="3"><span class="tab-num">03</span> SHELL</button>
+      <button class="tab" data-tab="4"><span class="tab-num">04</span> PERSIST</button>
+      <button class="tab" data-tab="5"><span class="tab-num">05</span> RANSOM</button>
+      <button class="tab" data-tab="6"><span class="tab-num">06</span> REPLICATE</button>
+    </div>
+
+    <div class="panel-wrap">
+      <!-- 01 RECON -->
+      <div class="panel active" data-panel="1">
+        <div class="panel-head">
+          <h3 class="panel-title"><span class="mod-num">01</span>RECON</h3>
+          <div class="mitre-chips">
+            <span class="chip">T1082</span>
+            <span class="chip">T1033</span>
+            <span class="chip">T1016</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div>
+            <p class="panel-desc" data-lang="en">Read-only host discovery. Collects hostname, user, OS, architecture, CPU/RAM/Disk metrics. Writes to <code>sandbox/logs/recon.json</code>. Never modifies anything.</p>
+            <p class="panel-desc" data-lang="fa">کشف فقط‌خواندنی میزبان. نام میزبان، کاربر، سیستم‌عامل، معماری، CPU/RAM/Disk را جمع می‌کند. در <code>sandbox/logs/recon.json</code> می‌نویسد. هرگز چیزی را تغییر نمی‌دهد.</p>
+          </div>
+          <div>
+            <div class="panel-box">
+              <span class="label">// command</span>
+              <span class="cmd">$ python run_lab.py --module 1 --force</span>
+            </div>
+            <div class="panel-box">
+              <span class="label">// output</span>
+              <span class="out">[recon] host=lab user=analyst os=Windows 11</span>
+              <span class="ok">→ sandbox/logs/recon.json</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 02 BEACON -->
+      <div class="panel" data-panel="2">
+        <div class="panel-head">
+          <h3 class="panel-title"><span class="mod-num">02</span>BEACON</h3>
+          <div class="mitre-chips">
+            <span class="chip">T1071</span>
+            <span class="chip">T1571</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div>
+            <p class="panel-desc" data-lang="en">Sends a JSON check-in to the C2 listener over TCP. Configurable host, port, interval, and retry policy. Default connects to <code>127.0.0.1:4444</code>.</p>
+            <p class="panel-desc" data-lang="fa">یک check-in JSON به listener C2 روی TCP می‌فرستد. host، port، interval و سیاست retry قابل تنظیم. پیش‌فرض به <code>127.0.0.1:4444</code> وصل می‌شود.</p>
+          </div>
+          <div>
+            <div class="panel-box">
+              <span class="label">// command</span>
+              <span class="cmd">$ python run_lab.py --module 2 --force</span>
+            </div>
+            <div class="panel-box">
+              <span class="label">// payload</span>
+              <span class="k">"type"</span><span class="c">: </span><span class="s">"beacon"</span><span class="c">,</span>
+              <span class="k">"module"</span><span class="c">: </span><span class="s">"KillShot"</span><span class="c">,</span>
+              <span class="k">"data"</span><span class="c">: { </span><span class="k">"hostname"</span><span class="c">: </span><span class="s">"..."</span><span class="c">, ... }</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 03 SHELL -->
+      <div class="panel" data-panel="3">
+        <div class="panel-head">
+          <h3 class="panel-title"><span class="mod-num">03</span>SHELL</h3>
+          <div class="mitre-chips">
+            <span class="chip">T1059.006</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div>
+            <p class="panel-desc" data-lang="en">Interactive reverse shell. Working directory is <strong>locked to <code>sandbox/target/</code></strong>. Whitelist + blocklist controls. Prompt shows the real cwd so the listener can detect readiness.</p>
+            <p class="panel-desc" data-lang="fa">شل معکوس تعاملی. پوشه‌ی کاری <strong>در <code>sandbox/target/</code> قفل است</strong>. کنترل whitelist + blocklist. prompt مسیر واقعی را نشان می‌دهد.</p>
+          </div>
+          <div>
+            <div class="panel-box">
+              <span class="label">// command</span>
+              <span class="cmd">$ python run_lab.py --module 3</span>
+            </div>
+            <div class="panel-box">
+              <span class="label">// prompt</span>
+              <span class="out">shell [C:\...\sandbox\target]&gt; </span>
+              <span class="ok">whoami</span>
+              <span class="out">lab\analyst</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 04 PERSIST -->
+      <div class="panel" data-panel="4">
+        <div class="panel-head">
+          <h3 class="panel-title"><span class="mod-num">04</span>PERSIST</h3>
+          <div class="mitre-chips">
+            <span class="chip">T1547</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div>
+            <p class="panel-desc" data-lang="en"><strong>Simulation only.</strong> Logs what <em>would</em> happen for 3 methods (registry_run, startup_folder, python_pth_hook) to <code>sandbox/logs/persistence.json</code>. The real registry, Startup folder, and site-packages are <strong>never</strong> touched.</p>
+            <p class="panel-desc" data-lang="fa"><strong>فقط شبیه‌سازی.</strong> ثبت می‌کند که <em>چه می‌شد</em> برای ۳ روش (registry_run، startup_folder، python_pth_hook) در <code>sandbox/logs/persistence.json</code>. رجیستری واقعی، Startup و site-packages <strong>هرگز</strong> دست نمی‌خورند.</p>
+          </div>
+          <div>
+            <div class="panel-box">
+              <span class="label">// command</span>
+              <span class="cmd">$ python run_lab.py --module 4 --force</span>
+            </div>
+            <div class="panel-box">
+              <span class="label">// methods</span>
+              <span class="out">registry_run → HKCU\...\Run</span>
+              <span class="out">startup_folder → %APPDATA%\...\Startup</span>
+              <span class="out">python_pth_hook → site-packages\KillShot.pth</span>
+              <span class="ok">✓ logged only — no system changes</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 05 RANSOM -->
+      <div class="panel" data-panel="5">
+        <div class="panel-head">
+          <h3 class="panel-title"><span class="mod-num">05</span>RANSOM</h3>
+          <div class="mitre-chips">
+            <span class="chip">T1486</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div>
+            <p class="panel-desc" data-lang="en"><strong>Fully reversible.</strong> Encrypts <code>sandbox/target/*</code> with Fernet (AES-128-CBC + HMAC). Key stored at <code>sandbox/logs/key.bin</code>. Restore with one call. Never touches files outside the sandbox.</p>
+            <p class="panel-desc" data-lang="fa"><strong>کاملاً برگشت‌پذیر.</strong> <code>sandbox/target/*</code> را با Fernet (AES-128-CBC + HMAC) رمز می‌کند. کلید در <code>sandbox/logs/key.bin</code>. بازیابی با یک فراخوانی. هرگز فایل‌های بیرون سندباکس را دست نمی‌زند.</p>
+          </div>
+          <div>
+            <div class="panel-box">
+              <span class="label">// encrypt</span>
+              <span class="cmd">$ python run_lab.py --module 5 --force</span>
+            </div>
+            <div class="panel-box">
+              <span class="label">// restore</span>
+              <span class="cmd">$ python -c "from modules import ransom; ransom.decrypt_targets()"</span>
+              <span class="ok">🔓 3 files restored</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 06 REPLICATE -->
+      <div class="panel" data-panel="6">
+        <div class="panel-head">
+          <h3 class="panel-title"><span class="mod-num">06</span>REPLICATE</h3>
+          <div class="mitre-chips">
+            <span class="chip">T1027</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div>
+            <p class="panel-desc" data-lang="en">Copies a source file into <code>sandbox/target/gen1/</code>, <code>gen2/</code>, <code>gen3/</code>. Demonstrates self-replication <strong>inside the sandbox only</strong>. Configurable rounds.</p>
+            <p class="panel-desc" data-lang="fa">فایل منبع را به <code>sandbox/target/gen1/</code>، <code>gen2/</code>، <code>gen3/</code> کپی می‌کند. خودتکثیری را <strong>فقط داخل سندباکس</strong> نشان می‌دهد. تعداد rounds قابل تنظیم.</p>
+          </div>
+          <div>
+            <div class="panel-box">
+              <span class="label">// command</span>
+              <span class="cmd">$ python run_lab.py --module 6 --force</span>
+            </div>
+            <div class="panel-box">
+              <span class="label">// output</span>
+              <span class="out">gen1: replica_gen1_self.py</span>
+              <span class="out">gen2: replica_gen2_self.py</span>
+              <span class="out">gen3: replica_gen3_self.py</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ MITRE ═══════════ -->
+<section id="mitre">
+  <div class="container">
+    <div class="sec-header">
+      <div class="sec-label">// 03 — MITRE ATT&CK</div>
+      <h2 class="sec-title" data-lang="en">Mapped to real adversary techniques.</h2>
+      <h2 class="sec-title" data-lang="fa">نگاشت‌شده به تکنیک‌های واقعی مهاجم.</h2>
+      <p class="sec-desc" data-lang="en">Every module maps to a technique — and every technique maps to a defensive control.</p>
+      <p class="sec-desc" data-lang="fa">هر ماژول به یک تکنیک نگاشت شده — و هر تکنیک به یک کنترل دفاعی.</p>
+    </div>
+
+    <div class="mitre-grid">
+      <div class="mitre-card reveal">
+        <span class="mitre-id">T1082</span>
+        <div class="mitre-name" data-lang="en">System Information Discovery</div>
+        <div class="mitre-name" data-lang="fa">کشف اطلاعات سیستم</div>
+        <div class="mitre-defense"><span data-lang="en">Baseline monitoring</span><span data-lang="fa">پایش baseline</span></div>
+      </div>
+      <div class="mitre-card reveal">
+        <span class="mitre-id">T1033</span>
+        <div class="mitre-name" data-lang="en">System Owner/User Discovery</div>
+        <div class="mitre-name" data-lang="fa">کشف مالک/کاربر سیستم</div>
+        <div class="mitre-defense"><span data-lang="en">Account auditing</span><span data-lang="fa">حسابرسی حساب‌ها</span></div>
+      </div>
+      <div class="mitre-card reveal">
+        <span class="mitre-id">T1016</span>
+        <div class="mitre-name" data-lang="en">Network Configuration Discovery</div>
+        <div class="mitre-name" data-lang="fa">کشف پیکربندی شبکه</div>
+        <div class="mitre-defense"><span data-lang="en">Firewall / NAC</span><span data-lang="fa">فایروال / NAC</span></div>
+      </div>
+      <div class="mitre-card reveal">
+        <span class="mitre-id">T1071</span>
+        <div class="mitre-name" data-lang="en">Application Layer Protocol</div>
+        <div class="mitre-name" data-lang="fa">پروتکل لایه‌ی کاربرد</div>
+        <div class="mitre-defense"><span data-lang="en">Egress filtering, NDR</span><span data-lang="fa">فیلتر خروجی، NDR</span></div>
+      </div>
+      <div class="mitre-card reveal">
+        <span class="mitre-id">T1571</span>
+        <div class="mitre-name" data-lang="en">Non-Standard Port</div>
+        <div class="mitre-name" data-lang="fa">پورت غیراستاندارد</div>
+        <div class="mitre-defense"><span data-lang="en">Port allowlisting</span><span data-lang="fa">allowlist پورت</span></div>
+      </div>
+      <div class="mitre-card reveal">
+        <span class="mitre-id">T1059.006</span>
+        <div class="mitre-name" data-lang="en">Command Interpreter: Python</div>
+        <div class="mitre-name" data-lang="fa">مفسر فرمان: پایتون</div>
+        <div class="mitre-defense"><span data-lang="en">Script block logging</span><span data-lang="fa">script block logging</span></div>
+      </div>
+      <div class="mitre-card reveal">
+        <span class="mitre-id">T1547</span>
+        <div class="mitre-name" data-lang="en">Boot/Logon Autostart</div>
+        <div class="mitre-name" data-lang="fa">اجرای خودکار در بوت/ورود</div>
+        <div class="mitre-defense"><span data-lang="en">Sysmon Event ID 13</span><span data-lang="fa">Sysmon Event ID 13</span></div>
+      </div>
+      <div class="mitre-card reveal">
+        <span class="mitre-id">T1486</span>
+        <div class="mitre-name" data-lang="en">Data Encrypted for Impact</div>
+        <div class="mitre-name" data-lang="fa">رمزنگاری داده برای اثر</div>
+        <div class="mitre-defense"><span data-lang="en">Backups + canary files</span><span data-lang="fa">بکاپ + canary file</span></div>
+      </div>
+      <div class="mitre-card reveal">
+        <span class="mitre-id">T1027</span>
+        <div class="mitre-name" data-lang="en">Obfuscated Files or Info</div>
+        <div class="mitre-name" data-lang="fa">فایل یا اطلاعات مبهم</div>
+        <div class="mitre-defense"><span data-lang="en">Static + dynamic analysis</span><span data-lang="fa">تحلیل ایستا + پویا</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ SAFETY ═══════════ -->
+<section id="safety">
+  <div class="container">
+    <div class="sec-header">
+      <div class="sec-label">// 04 — SAFETY MODEL</div>
+      <h2 class="sec-title" data-lang="en">Safe by construction.</h2>
+      <h2 class="sec-title" data-lang="fa">ایمن از اساس.</h2>
+      <p class="sec-desc" data-lang="en">Every effect stays inside <code>sandbox/</code>, and every effect is reversible.</p>
+      <p class="sec-desc" data-lang="fa">هر اثر داخل <code>sandbox/</code> می‌ماند و هر اثر برگشت‌پذیر است.</p>
+    </div>
+
+    <div class="disclaimer">
+      <h3>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 9v4M12 17h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+        <span data-lang="en">EDUCATIONAL & RESEARCH USE ONLY</span>
+        <span data-lang="fa">فقط برای آموزش و پژوهش</span>
+      </h3>
+      <p data-lang="en">
+        <strong>Kill Shot is for EDUCATIONAL and AUTHORIZED RESEARCH use ONLY.</strong>
+        It does <strong>NOT</strong> perform real malicious actions. Every module operates
+        inside an isolated <code>sandbox/</code> directory, and every effect is
+        <strong>fully reversible</strong>. Using these techniques against systems you do not
+        own or lack written permission to test is <strong>illegal and unethical</strong>.
+      </p>
+      <p data-lang="fa">
+        <strong>Kill Shot فقط برای استفاده‌ی آموزشی و پژوهشی مجاز است.</strong>
+        هیچ اقدام مخربی انجام <strong>نمی‌دهد</strong>. هر ماژول داخل پوشه‌ی ایزوله‌ی
+        <code>sandbox/</code> کار می‌کند و هر اثر <strong>کاملاً برگشت‌پذیر</strong> است.
+        استفاده از این تکنیک‌ها علیه سیستم‌هایی که مالک آن‌ها نیستید یا مجوز کتبی ندارید
+        <strong>غیرقانونی و غیراخلاقی است</strong>.
+      </p>
+    </div>
+
+    <div class="safety-grid">
+      <div class="safety-card reveal">
+        <span class="safety-num">LAYER 01</span>
+        <h3 data-lang="en">Sandbox Containment</h3>
+        <h3 data-lang="fa">محدودسازی سندباکس</h3>
+        <p data-lang="en">All file operations resolve under <code>sandbox/</code>. Shell <code>cwd</code> locked to <code>sandbox/target/</code>.</p>
+        <p data-lang="fa">همه‌ی عملیات فایل زیر <code>sandbox/</code>. <code>cwd</code> شل در <code>sandbox/target/</code> قفل است.</p>
+      </div>
+
+      <div class="safety-card reveal">
+        <span class="safety-num">LAYER 02</span>
+        <h3 data-lang="en">Fully Reversible</h3>
+        <h3 data-lang="fa">کاملاً برگشت‌پذیر</h3>
+        <p data-lang="en">Fernet key at <code>sandbox/logs/key.bin</code>. One call restores every file. Cleanup warns first.</p>
+        <p data-lang="fa">کلید Fernet در <code>sandbox/logs/key.bin</code>. یک فراخوانی همه‌چیز را برمی‌گرداند. پاکسازی اول هشدار می‌دهد.</p>
+      </div>
+
+      <div class="safety-card reveal">
+        <span class="safety-num">LAYER 03</span>
+        <h3 data-lang="en">Simulation-Only Persistence</h3>
+        <h3 data-lang="fa">ماندگاری فقط شبیه‌سازی</h3>
+        <p data-lang="en">Registry, Startup, site-packages <strong>never</strong> touched. Only <code>persistence.json</code> records the intent.</p>
+        <p data-lang="fa">رجیستری، Startup، site-packages <strong>هرگز</strong> دست نمی‌خورند. فقط <code>persistence.json</code> ثبت می‌کند.</p>
+      </div>
+
+      <div class="safety-card reveal">
+        <span class="safety-num">LAYER 04</span>
+        <h3 data-lang="en">No External Network</h3>
+        <h3 data-lang="fa">بدون شبکه‌ی بیرونی</h3>
+        <p data-lang="en">Connect only to <code>config.yaml</code> host (default <code>127.0.0.1</code>). No hardcoded C2, no DGA.</p>
+        <p data-lang="fa">فقط به <code>host</code> در <code>config.yaml</code> (پیش‌فرض <code>127.0.0.1</code>). بدون C2 هاردکد، بدون DGA.</p>
+      </div>
+
+      <div class="safety-card reveal">
+        <span class="safety-num">LAYER 05</span>
+        <h3 data-lang="en">Environment Guard</h3>
+        <h3 data-lang="fa">نگهبان محیط</h3>
+        <p data-lang="en"><code>lab=safe</code> or <code>PYMALSIM_LAB=safe</code> required. <code>STOP</code> file hook in long loops.</p>
+        <p data-lang="fa"><code>lab=safe</code> یا <code>PYMALSIM_LAB=safe</code> لازم است. هوک <code>STOP</code> در حلقه‌های طولانی.</p>
+      </div>
+
+      <div class="safety-card reveal">
+        <span class="safety-num">LAYER 06</span>
+        <h3 data-lang="en">Obfuscation for Teaching</h3>
+        <h3 data-lang="fa">مبهم‌سازی برای آموزش</h3>
+        <p data-lang="en">Base64 module map. Mapping documented in comments — for understanding, not for hiding.</p>
+        <p data-lang="fa">نگاشت base64. نگاشت در کامنت‌ها مستند است — برای فهم، نه برای پنهان کردن.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ FAQ ═══════════ -->
+<section id="faq">
+  <div class="container">
+    <div class="sec-header center">
+      <div class="sec-label">// 05 — FAQ</div>
+      <h2 class="sec-title" data-lang="en">Frequently asked questions.</h2>
+      <h2 class="sec-title" data-lang="fa">سؤالات متداول.</h2>
+    </div>
+
+    <div class="faq-list">
+      <details class="faq-item reveal">
+        <summary><span data-lang="en">Is Kill Shot real malware?</span><span data-lang="fa">آیا Kill Shot بدافزار واقعی است؟</span></summary>
+        <div class="faq-answer" data-lang="en"><strong>No.</strong> It's a <strong>simulation framework</strong>. Every effect stays inside <code>sandbox/</code> and is reversible. Persistence is logged, not applied. Encryption uses Fernet with a key kept next to the encrypted files. No external C2, no DGA, no exfiltration.</div>
+        <div class="faq-answer" data-lang="fa"><strong>خیر.</strong> یک <strong>چارچوب شبیه‌سازی</strong> است. هر اثر داخل <code>sandbox/</code> می‌ماند و برگشت‌پذیر است. ماندگاری فقط لاگ می‌شود، نه اعمال. رمزنگاری از Fernet با کلیدی استفاده می‌کند که کنار فایل‌های رمزنگاری‌شده نگه داشته می‌شود.</div>
+      </details>
+
+      <details class="faq-item reveal">
+        <summary><span data-lang="en">Is this legal?</span><span data-lang="fa">آیا این قانونی است؟</span></summary>
+        <div class="faq-answer" data-lang="en"><strong>Only with written authorization</strong> — and only in an isolated, controlled environment. Kill Shot is designed for authorized cybersecurity education and research.</div>
+        <div class="faq-answer" data-lang="fa"><strong>فقط با مجوز کتبی</strong> — و فقط در محیط ایزوله و کنترل‌شده. Kill Shot برای آموزش و پژوهش مجاز امنیت سایبری طراحی شده.</div>
+      </details>
+
+      <details class="faq-item reveal">
+        <summary><span data-lang="en">Does it modify my real system?</span><span data-lang="fa">آیا سیستم واقعی من را تغییر می‌دهد؟</span></summary>
+        <div class="faq-answer" data-lang="en"><strong>No.</strong> All writes go to <code>sandbox/</code>. <code>persist</code> never touches the registry, Startup, or <code>site-packages</code>. <code>ransom</code> only touches <code>sandbox/target/*</code>. <code>cleanup.py --yes</code> removes everything.</div>
+        <div class="faq-answer" data-lang="fa"><strong>خیر.</strong> همه‌ی نوشتن‌ها در <code>sandbox/</code>. <code>persist</code> هرگز رجیستری، Startup یا <code>site-packages</code> را دست نمی‌زند. <code>ransom</code> فقط <code>sandbox/target/*</code>. <code>cleanup.py --yes</code> همه‌چیز را پاک می‌کند.</div>
+      </details>
+
+      <details class="faq-item reveal">
+        <summary><span data-lang="en">Can I run it on Linux or macOS?</span><span data-lang="fa">آیا روی لینوکس یا مک اجرا می‌شود؟</span></summary>
+        <div class="faq-answer" data-lang="en"><strong>Yes.</strong> Kill Shot is cross-platform. <code>persist</code> simulates paths for both Windows and Linux; everything else is fully cross-platform. For multi-machine demos, set <code>host</code> in <code>config.yaml</code> to the listener's IP.</div>
+        <div class="faq-answer" data-lang="fa"><strong>بله.</strong> Kill Shot چندسکویی است. <code>persist</code> مسیرهای ویندوز و لینوکس را شبیه‌سازی می‌کند؛ بقیه کاملاً چندسکویی هستند. برای دموی چندماشینی، <code>host</code> را در <code>config.yaml</code> روی IP listener بگذارید.</div>
+      </details>
+
+      <details class="faq-item reveal">
+        <summary><span data-lang="en">Why is guard.py a no-op?</span><span data-lang="fa">چرا guard.py no-op است؟</span></summary>
+        <div class="faq-answer" data-lang="en">In the educational edition, <code>guard.py</code> is a <strong>compatibility layer</strong> with hook points (<code>safe_path</code>, <code>safe_host</code>, <code>_check_stop</code>) for future hardening. Students implement real enforcement and see the difference immediately.</div>
+        <div class="faq-answer" data-lang="fa">در نسخه‌ی آموزشی، <code>guard.py</code> یک <strong>لایه‌ی سازگاری</strong> با نقاط هوک (<code>safe_path</code>، <code>safe_host</code>، <code>_check_stop</code>) برای سخت‌سازی آینده است. دانشجوها اجرای واقعی را پیاده می‌کنند و تفاوت را فوراً می‌بینند.</div>
+      </details>
+
+      <details class="faq-item reveal">
+        <summary><span data-lang="en">How do I restore encrypted files?</span><span data-lang="fa">چطور فایل‌های رمزنگاری‌شده را بازیابی کنم؟</span></summary>
+        <div class="faq-answer" data-lang="en">One call: <code>python -c "from modules import ransom; print(ransom.decrypt_targets())"</code>. The key is at <code>sandbox/logs/key.bin</code>. <code>cleanup.py</code> warns before deleting the key.</div>
+        <div class="faq-answer" data-lang="fa">یک فراخوانی: <code>python -c "from modules import ransom; print(ransom.decrypt_targets())"</code>. کلید در <code>sandbox/logs/key.bin</code>. <code>cleanup.py</code> قبل از حذف کلید هشدار می‌دهد.</div>
+      </details>
+
+      <details class="faq-item reveal">
+        <summary><span data-lang="en">Will antivirus flag it?</span><span data-lang="fa">آیا آنتی‌ویروس آن را تشخیص می‌دهد؟</span></summary>
+        <div class="faq-answer" data-lang="en"><strong>Possibly</strong> — depending on heuristic detection. Kill Shot uses Python and generic patterns, so most AVs won't flag it unless you package it with PyInstaller. If you do package it, add a lab exclusion (never on production).</div>
+        <div class="faq-answer" data-lang="fa"><strong>احتمالاً</strong> — بسته به تشخیص heuristic. Kill Shot از پایتون و الگوهای عمومی استفاده می‌کند، پس بیشتر آنتی‌ویروس‌ها تشخیص نمی‌دهند مگر با PyInstaller پکیج کنید.</div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ CTA ═══════════ -->
+<section id="download">
+  <div class="container">
+    <div class="cta-wrap reveal">
+      <div class="cta-label">// ENGAGE</div>
+      <h2 data-lang="en">Ready to deploy in your authorized lab?</h2>
+      <h2 data-lang="fa">آماده‌ی استقرار در آزمایشگاه مجاز خودت هستی؟</h2>
+      <p data-lang="en">Clone the repo, read the README, follow the quick start. Written authorization required before any deployment.</p>
+      <p data-lang="fa">مخزن را کلون کن، README را بخوان، شروع سریع را دنبال کن. مجوز کتبی قبل از هر استقرار الزامی است.</p>
+      <div class="cta-actions">
+        <a href="https://github.com/here-is-leo/KillShot/releases/latest" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          <span data-lang="en">Download v1.0.0</span>
+          <span data-lang="fa">دانلود نسخه ۱.۰.۰</span>
+        </a>
+        <a href="https://github.com/here-is-leo/KillShot" class="btn">
+          <span data-lang="en">Read Documentation</span>
+          <span data-lang="fa">خواندن مستندات</span>
+        </a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ FOOTER ═══════════ -->
+<footer class="footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <span class="hud-brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <circle cx="12" cy="12" r="8"/>
+          <path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>
+        </svg>
+      </span>
+      <span>KILL SHOT</span>
+    </div>
+    <div class="footer-links">
+      <a href="#chain"><span data-lang="en">Chain</span><span data-lang="fa">زنجیره</span></a>
+      <a href="#modules"><span data-lang="en">Modules</span><span data-lang="fa">ماژول‌ها</span></a>
+      <a href="#mitre">MITRE</a>
+      <a href="#safety"><span data-lang="en">Safety</span><span data-lang="fa">ایمنی</span></a>
+      <a href="#faq">FAQ</a>
+    </div>
+    <div class="footer-legal">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 9v4M12 17h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+      <span data-lang="en">Authorized laboratory use only</span>
+      <span data-lang="fa">فقط استفاده‌ی آزمایشگاهی مجاز</span>
+    </div>
+    <div>© 2026 Leo (Ilya Farahani) — MIT</div>
+  </div>
+</footer>
+
+<script>
+/* ─── Language toggle ─── */
+function setLang(lang) {
+  const html = document.getElementById('htmlRoot');
+  html.lang = lang;
+  html.dir = lang === 'fa' ? 'rtl' : 'ltr';
+  document.getElementById('btn-en').classList.toggle('active', lang === 'en');
+  document.getElementById('btn-fa').classList.toggle('active', lang === 'fa');
+  try { localStorage.setItem('killshot-lang', lang); } catch(e) {}
+}
+try {
+  const saved = localStorage.getItem('killshot-lang');
+  if (saved) setLang(saved);
+} catch(e) {}
+
+/* ─── Live UTC clock ─── */
+function updateClock() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const time = `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}:${pad(now.getUTCSeconds())}`;
+  const el = document.getElementById('clock');
+  if (el) el.textContent = time;
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+/* ─── Module tabs ─── */
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const target = tab.dataset.tab;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.dataset.panel === target));
+  });
+});
+
+/* ─── Chain: click a stage to arm ─── */
+document.querySelectorAll('.chain-stage').forEach(stage => {
+  stage.addEventListener('click', () => {
+    document.querySelectorAll('.chain-stage').forEach(s => s.classList.remove('armed'));
+    stage.classList.add('armed');
+  });
+});
+
+/* ─── Chain: play all stages in sequence ─── */
+function playChain() {
+  const stages = document.querySelectorAll('.chain-stage');
+  const wrap = document.getElementById('chainWrap');
+  stages.forEach(s => s.classList.remove('armed'));
+  wrap.classList.remove('armed');
+
+  // Trigger progress bar
+  requestAnimationFrame(() => wrap.classList.add('armed'));
+
+  stages.forEach((s, i) => {
+    setTimeout(() => {
+      stages.forEach(x => x.classList.remove('armed'));
+      s.classList.add('armed');
+    }, i * 550);
+  });
+  setTimeout(() => {
+    stages.forEach(x => x.classList.remove('armed'));
+  }, stages.length * 550 + 800);
+}
+
+/* ─── Scroll reveal ─── */
+const observer = new IntersectionObserver(entries => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) entry.target.classList.add('visible');
+  });
+}, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
+document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+
+/* ─── Smooth scroll ─── */
+document.querySelectorAll('a[href^="#"]').forEach(link => {
+  link.addEventListener('click', e => {
+    const target = document.querySelector(link.getAttribute('href'));
+    if (target) {
+      e.preventDefault();
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+});
+</script>
+
+</body>
+</html>
