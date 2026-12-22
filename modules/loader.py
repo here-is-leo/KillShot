@@ -1,4 +1,9 @@
-"""loader.py — لودر obfuscated (T1027)"""
+"""
+loader.py — لودر مبهم (T1027)
+
+نام ماژول‌ها فقط به‌صورت Base64 ذخیره شده‌اند.
+هیچ نام plaintextی در کد نیست.
+"""
 import base64
 import importlib
 
@@ -26,12 +31,14 @@ def _d(b64: str) -> str:
 
 
 def load(code: str):
+    """بارگذاری ماژول با کد ۱ تا ۶."""
     if code not in _MOD:
         raise ValueError(f"کد ناشناخته: {code!r}")
     return importlib.import_module(f"modules.{_d(_MOD[code])}")
 
 
 def cfg_key(code: str) -> str:
+    """تبدیل کد به کلید config."""
     if code not in _CFG:
         raise ValueError(f"کد ناشناخته: {code!r}")
     return _d(_CFG[code])

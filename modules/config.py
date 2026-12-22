@@ -1,3 +1,6 @@
+"""
+config.py — بارگذاری config.yaml
+"""
 import yaml
 from . import guard
 
@@ -22,6 +25,7 @@ def load_config() -> dict:
 
 
 def module_enabled(cfg: dict, name: str) -> bool:
+    """آیا ماژول در config فعال است؟ مقدار enabled را واقعاً می‌خواند."""
     modules = cfg.get("modules", {})
     module = modules.get(name, {})
     if not isinstance(module, dict):
