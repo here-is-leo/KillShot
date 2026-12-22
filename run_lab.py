@@ -1,3 +1,6 @@
+"""
+run_lab.py — اجرای ماژول‌ها و زنجیره
+"""
 import argparse
 import os
 import shutil
@@ -7,7 +10,7 @@ from modules import guard, config, loader
 
 
 def _check_env():
-    """پذیرش هر دو نام متغیر محیطی."""
+    """بررسی env — بعد از argparse صدا زده می‌شود."""
     if (os.environ.get("lab") != "safe"
             and os.environ.get("PYMALSIM_LAB") != "safe"):
         print("❌ ابتدا: export lab=safe   (یا PYMALSIM_LAB=safe)")
@@ -15,7 +18,7 @@ def _check_env():
 
 
 def _run_module(code: str, cfg: dict, force: bool = False):
-    """اجرای یک ماژول با dispatch درست بین امضاهای مختلف."""
+    """اجرای یک ماژول با dispatch درست."""
     mod = loader.load(code)
     key = loader.cfg_key(code)
     mod_cfg = cfg["modules"].get(key, {})
@@ -35,11 +38,10 @@ def _run_module(code: str, cfg: dict, force: bool = False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--module", choices=["1", "2", "3", "4", "5", "6"],
-                        help="کد ماژول (1-6)")
+    parser.add_argument("--module", choices=["1", "2", "3", "4", "5", "6"])
     parser.add_argument("--chain", action="store_true")
     parser.add_argument("--force", action="store_true",
-                        help="اجرای ماژول غیرفعال (نادیده‌گرفتن enabled)")
+                        help="اجرای ماژول غیرفعال")
     args = parser.parse_args()
 
     _check_env()
@@ -48,12 +50,11 @@ def main():
     cfg = config.load_config()
 
     print("=" * 62)
-    print("  KillShot — Obfuscated Edition")
+    print("  Kill Shot — Obfuscated Edition")
     print("=" * 62)
     print(f"  sandbox: {sandbox}\n")
 
     if args.chain:
-        # زنجیره‌ی کامل — همه‌ی ماژول‌ها صرف‌نظر از enabled اجرا می‌شوند
         print("\n[1/6] 1...")
         rd = loader.load("1").run()
 
